@@ -1,0 +1,23 @@
+# One command (PR-1):  docker compose up --build
+# Settings come from .env (copy .env.example). The legacy folders are mounted READ ONLY.
+name: price-portal
+services:
+  app:
+    build: .
+    image: price-change-explainer-extended:1.0.0
+    init: true                    # passes Ctrl+C / docker stop to Node for a clean shutdown
+    env_file: .env
+    environment:
+      NUXT_DB_PATH: /data/app.sqlite
+      NUXT_LEGACY_EXPORTS_DIR: /legacy/exports
+      NUXT_LEGACY_COMPANY_DIR: /legacy/company_files
+    ports:
+      - "3000:3000"
+    volumes:
+      - appdata:/data
+      - ./backups:/backups
+      - ${LEGACY_EXPORTS_DIR:-./sample_data/exports}:/legacy/exports:ro
+      - ${LEGACY_COMPANY_DIR:-./sample_data/company_files}:/legacy/company_files:ro
+    restart: unless-stopped
+volumes:
+  appdata:

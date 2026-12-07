@@ -1,0 +1,34 @@
+# Release (SUBMISSION 3.5): on a v* tag, test and build the production version, then attach a ready-to-run
+# server bundle (production build + scripts + migrations + sample data) to the GitHub Release.
+# Scenario 2 is a server application: the supported deployment is Docker (see docs/runbook.md); a Windows
+# installer is designed only (installer/README.md). The bundle contains no key, no .env and no company data.
+name: release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  bundle:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - run: npm run test:e2e
+      - name: Build the server bundle
+        run: |
+          mkdir -p dist/price-portal
+          cp -r .output server/lib server/db/migrations scripts prompts sample_data package.json package-lock.json .npmrc .env.example docs/runbook.md LICENSE dist/price-portal/ 2>/dev/null || true
+          mkdir -p dist/price-portal/server/db && mv dist/price-portal/migrations dist/price-portal/server/db/ && mv dist/price-portal/lib dist/price-portal/server/
+          if grep -rIl -E "sk-[A-Za-z0-9_-]{20,}" dist/price-portal; then echo "Key found!"; exit 1; fi
+          cd dist && tar czf price-portal-${GITHUB_REF_NAME}.tar.gz price-portal
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/price-portal-*.tar.gz
+          body: "Server bundle: unpack, `npm ci --omit=dev`, copy .env.example to .env and fill it in, then `npm start`. Or use Docker: `docker compose up --build` (recommended). See docs/runbook.md."

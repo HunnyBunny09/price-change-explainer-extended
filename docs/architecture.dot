@@ -1,0 +1,41 @@
+digraph G {
+  rankdir=LR; fontname="Helvetica"; nodesep=0.3; ranksep=0.5; newrank=true;
+  node [shape=box, style="rounded,filled", fontname="Helvetica", fontsize=10, fillcolor="#ffffff"];
+  edge [fontname="Helvetica", fontsize=9, color="#555555"];
+  label=<<b>Price change explainer extended (Scenario 2): architecture and data flow</b><br/><font point-size="9">Grey = legacy system (unchanged, never written to).  Blue = new Nuxt system.  Orange = AI service.  Green dashed = how SAP stays in step.</font>>;
+  labelloc=t;
+
+  subgraph cluster_users { label="Users (browser)"; style="rounded,dashed"; color="#999999"; fontsize=10;
+    sup [label="Supplier\n/supplier: form + history\n(own items only)"];
+    mgr [label="Item manager\n/manager: approve / reject,\nexport for SAP"];
+    pro [label="Procurement\n/procurement: re-costed product\n+ AI answer"];
+    adm [label="Administrator\n/admin: accounts, import, audit"];
+  }
+
+  subgraph cluster_app { label="Nuxt 4 app (Node 24, Docker; one process: pages + server/api)"; style="rounded"; color="#1f5fbf"; fontsize=10;
+    mw   [label="server/middleware/00.request.ts\nrequest id, JSON logs, security headers,\nsize + rate limits", fillcolor="#e8effc"];
+    auth [label="server/utils/auth.ts requireRole()\nsession cookie (httpOnly, sameSite)\nrole + supplier from the session", fillcolor="#e8effc"];
+    api  [label="server/api/*\nsupplier/  manager/  procurement/  admin/\nzod validation (shared/schemas.ts)", fillcolor="#e8effc"];
+    wf   [label="server/lib/submissions.mjs\npending -> approved | rejected\nlarge-change flag, no duplicates", fillcolor="#e8effc"];
+    cost [label="server/lib/costing.mjs\nre-costing = SAP rule (average of suppliers x FX)\nreproduces SAP before submissions", fillcolor="#e8effc"];
+    ai   [label="server/lib/ai.mjs\nevidence (changed items, S-ids), validate,\nfallback; limits + daily cap", fillcolor="#e8effc"];
+    db   [label="SQLite (node:sqlite) on /data volume\nmigrations, exact decimals,\nsubmissions, users, audit_log (append-only)", shape=cylinder, fillcolor="#e8effc"];
+    imp  [label="server/lib/importer.mjs\nread-only import job\n(start-up, admin page, npm run import)", fillcolor="#e8effc"];
+    exp  [label="server/lib/sapExport.mjs\nSAP_PRICE_UPDATE_<date>.csv\n(approved prices)", fillcolor="#e8effc"];
+  }
+
+  subgraph cluster_legacy { label="Legacy system (read only)"; style="rounded,dashed"; color="#888888"; fontsize=10;
+    sap [label="SAP (SQL Server)\nnot reachable, not touched", fillcolor="#e9e9e9"];
+    files [label="exports/: SAP_EXPORT_COSTED_BOM, _BOM,\n_PRICE_CONDITIONS, SE16_LFA1/MARA/TCURR\ncompany_files/Old Product Bom/*.xlsx", fillcolor="#e9e9e9"];
+  }
+  llm [label="OpenAI API (server side only)\nNUXT_LLM_MODEL = gpt-6-luna\nprompts/procurement_v1.md", fillcolor="#fff1e0", color="#d97706"];
+
+  sup -> mw; mgr -> mw; pro -> mw; adm -> mw;
+  mw -> auth -> api;
+  api -> wf -> db; api -> cost; cost -> db; api -> ai; ai -> llm [label="only needed fields;\nsupplier text = data"];
+  sap -> files [label="EXPORT screen"];
+  files -> imp [label="read only"]; imp -> db;
+  api -> exp; exp -> mgr [label="CSV download"];
+  mgr -> sap [style=dashed, color="#067647", fontcolor="#067647", label="item manager keys approved\nprices into SAP (ME12, PB00)"];
+  sap -> files [style=dashed, color="#067647", fontcolor="#067647", label="next export brings\nthem back"];
+}
